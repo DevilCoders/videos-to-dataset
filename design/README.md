@@ -17,3 +17,9 @@ Sources (video, audio, PDFs, Word, slides, spreadsheets, code, images, archives,
 
 ## Concept art
 The intended design is a realistic high-detail dark hacker-style desktop dashboard plus matching CLI terminal, with dense technical panels and emerald highlights. The visual reference is inspiration only; do not replicate fictional metrics or decorative scenes as functional application content.
+
+### Primary visual reference
+
+![AI Dataset Factory cyberpunk dashboard](AI%20Dataset%20Factory%20Cyberpunk%20Dashboard.png)
+
+The original PNG supplied by the project owner is the primary aesthetic reference. The [SVG mockup](desktop-cli-reference.svg) is a supplementary layout reference. Follow the written accessibility and functional requirements; illustrative metrics and decorative backgrounds are not production data.
