@@ -1,0 +1,359 @@
+"""Deterministic JSONL composition. Full validation before directory publication."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import tempfile
+from pathlib import Path
+from typing import BinaryIO
+
+from .models import PIPELINE, Observation, Problem, canonical, digest
+from .policy import assess, blockers
+from .store import Project
+
+SPLITS = ("train", "validation", "test")
+SCHEMA = "adf.text/1"
+HEX = re.compile("[a-f0-9]{64}")
+
+
+class Groups:
+    """Disjoint sets, with a deterministic representative independent of ingestion order."""
+
+    def __init__(self):
+        self.parents: dict[str, str] = {}
+
+    def find(self, key):
+        root = self.parents.setdefault(key, key)
+        while self.parents[root] != root:
+            root = self.parents[root]
+        while key != root:
+            parent = self.parents[key]
+            self.parents[key] = root
+            key = parent
+        return root
+
+    def join(self, a, b):
+        x, y = sorted((self.find(a), self.find(b)))
+        self.parents[y] = x
+
+
+def split_for(group: str) -> str:
+    slot = int(group[:8], 16) % 100
+    return "train" if slot < 90 else "validation" if slot < 95 else "test"
+
+
+def require(condition):
+    if not condition:
+        raise Problem("invalid-dataset")
+
+
+SELECTION = """SELECT r.id,r.hash,r.source,s.family,s.sha256,
+           s.rights,r.method,r.quality FROM records r JOIN sources s ON r.source=s.id
+           WHERE r.state='approved' AND r.quality>=? AND
+           (?='' OR EXISTS (SELECT 1 FROM json_each(r.labels) WHERE value=?))"""
+
+
+def parameters(label: str, minimum: int) -> tuple[int, str, str]:
+    if not 0 <= minimum <= 100 or blockers(label):
+        raise Problem("invalid-filter")
+    return minimum, label, label
+
+
+def compose(project: Project, label: str = "", minimum: int = 0) -> dict:
+    """Preview selection. Export independently re-checks rights under its transaction."""
+    return project.one(
+        """SELECT count(*) observations,count(DISTINCT hash) examples,
+        count(DISTINCT source) sources, count(DISTINCT source) FILTER(WHERE rights!='granted') missing_rights
+        FROM ("""
+        + SELECTION
+        + ")",
+        *parameters(label, minimum),
+    )
+
+
+def select(project: Project, label: str, minimum: int):
+    db = project.db
+    db.execute("DROP TABLE IF EXISTS temp.selection")
+    db.execute("CREATE TEMP TABLE selection AS " + SELECTION, parameters(label, minimum))
+    db.execute("CREATE INDEX temp.hash_order ON selection(hash)")
+    if not db.execute("SELECT 1 FROM selection").fetchone():
+        raise Problem("no-approved-records")
+    if db.execute("SELECT 1 FROM selection WHERE rights!='granted'").fetchone():
+        raise Problem("training-rights-required")
+    groups = Groups()
+    previous = None
+    for row in db.execute("SELECT hash,family,sha256 FROM selection ORDER BY hash"):
+        groups.join(row["sha256"], "folder:" + row["family"])
+        if previous and previous["hash"] == row["hash"]:
+            groups.join(previous["sha256"], row["sha256"])
+        previous = row
+    return groups
+
+
+def line(value):
+    return (canonical(value) + "\n").encode()
+
+
+def checksum(path: Path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def write_bundle(project: Project, folder: Path, label: str, minimum: int, shard_size: int):
+    groups = select(project, label, minimum)
+    db = project.db
+    counts = dict.fromkeys(SPLITS, 0)
+    files = {}
+    streams: dict[str, BinaryIO] = {}
+    previous = None
+    evidence = 0
+    sql = """SELECT r.hash,r.clean,r.raw,r.original_hash,r.kind,r.method,r.locator,r.labels,r.quality,
+           r.confidence,s.sha256,s.pipeline,s.rights,s.status FROM selection x
+           JOIN records r ON r.id=x.id JOIN sources s ON r.source=s.id ORDER BY x.hash,
+           (x.method IN ('ocr','asr')),x.quality DESC,s.sha256,r.locator,r.original_hash,r.kind,r.labels"""
+    try:
+        with (folder / "lineage.jsonl").open("xb") as side:
+            for row in db.execute(sql):
+                text = row["clean"]
+                if (
+                    blockers(text)
+                    or blockers(row["raw"])
+                    or blockers(row["locator"])
+                    or blockers(row["labels"])
+                ):
+                    raise Problem("sensitivity-check-failed")
+                require(
+                    row["hash"] == digest(text)
+                    and digest(row["raw"]) == row["original_hash"]
+                    and row["status"] == "ready"
+                    and text.strip()
+                )
+                observation = Observation(
+                    row["raw"],
+                    json.loads(row["locator"]),
+                    row["kind"],
+                    row["method"],
+                    row["confidence"],
+                )
+                require(text in (row["raw"], assess(observation).clean))
+                group = groups.find(row["sha256"])
+                split = split_for(group)
+                first = row["hash"] != previous
+                if first:
+                    if counts[split] % shard_size == 0:
+                        if split in streams:
+                            streams[split].close()
+                        filename = f"{split}-{counts[split] // shard_size:06}.jsonl"
+                        streams[split] = (folder / filename).open("xb")
+                    streams[split].write(line({"id": row["hash"], "text": text}))
+                    counts[split] += 1
+                    previous = row["hash"]
+                side.write(
+                    line(
+                        {
+                            "id": row["hash"],
+                            "source": row["sha256"],
+                            "original": row["original_hash"],
+                            "locator": json.loads(row["locator"]),
+                            "canonical": first,
+                            "group": group,
+                            "split": split,
+                            "kind": row["kind"],
+                            "method": row["method"],
+                            "quality": row["quality"],
+                            "confidence": row["confidence"],
+                            "labels": json.loads(row["labels"]),
+                            "pipeline": json.loads(row["pipeline"]),
+                            "rights": row["rights"],
+                            "state": "approved",
+                        }
+                    )
+                )
+                evidence += 1
+    finally:
+        for stream in streams.values():
+            stream.close()
+    for path in folder.iterdir():
+        files[path.name] = checksum(path)
+    manifest = {
+        "schema": SCHEMA,
+        "counts": counts,
+        "evidence": evidence,
+        "files": files,
+        "filters": {"label": label, "minimum": minimum},
+        "shard_size": shard_size,
+    }
+    (folder / "manifest.adf.json").write_bytes(line(manifest))
+    db.execute("DROP TABLE temp.selection")
+
+
+def lines(path):
+    with path.open("rb") as stream:
+        while raw := stream.readline(8 * 1024**2):
+            require(raw.endswith(b"\n"))
+            obj = json.loads(raw)
+            require(isinstance(obj, dict) and line(obj) == raw)
+            yield obj
+
+
+def validate(folder: Path) -> dict:
+    try:
+        return _validate(folder)
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError):
+        raise Problem("invalid-dataset") from None
+
+
+def _validate(folder):
+    manifest = folder / "manifest.adf.json"
+    require(all(p.is_file() and not p.is_symlink() for p in folder.iterdir()))
+    require(manifest.stat().st_size <= 32 * 1024**2)
+    raw = manifest.read_bytes()
+    meta = json.loads(raw)
+    require(line(meta) == raw)
+    filters = meta["filters"]
+    require(
+        set(filters) == {"label", "minimum"}
+        and isinstance(filters["label"], str)
+        and not blockers(filters["label"])
+        and type(filters["minimum"]) is int
+        and 0 <= filters["minimum"] <= 100
+    )
+    require(
+        isinstance(meta["files"], dict)
+        and type(meta["evidence"]) is int
+        and all(type(n) is int and n >= 0 for n in meta["counts"].values())
+    )
+    require(
+        meta["schema"] == SCHEMA
+        and set(meta) == {"schema", "counts", "evidence", "files", "filters", "shard_size"}
+    )
+    require(
+        set(meta["counts"]) == set(SPLITS)
+        and type(meta["shard_size"]) is int
+        and 1 <= meta["shard_size"] <= 1_000_000
+    )
+    require(set(meta["files"]) == {p.name for p in folder.iterdir()} - {manifest.name})
+    require("lineage.jsonl" in meta["files"])
+    ids = {}
+    counts = dict.fromkeys(SPLITS, 0)
+    for name, sha in sorted(meta["files"].items()):
+        path = folder / name
+        require(checksum(path) == sha)
+        if name == "lineage.jsonl":
+            continue
+        require(re.fullmatch(r"(train|validation|test)-\d{6}\.jsonl", name))
+        split = name.split("-")[0]
+        before = counts[split]
+        for obj in lines(path):
+            require(name == f"{split}-{counts[split] // meta['shard_size']:06}.jsonl")
+            require(
+                set(obj) == {"id", "text"} and obj["text"].strip() and not blockers(obj["text"])
+            )
+            key = digest(obj["text"])
+            require(obj["id"] == key and key not in ids)
+            ids[key] = split
+            counts[split] += 1
+        require(counts[split] > before)
+    require(ids and counts == meta["counts"])
+    seen = set()
+    sources: dict[str, str] = {}
+    families: dict[str, str] = {}
+    evidence = 0
+    for obj in lines(folder / "lineage.jsonl"):
+        require(
+            set(obj)
+            == {
+                "id",
+                "source",
+                "original",
+                "locator",
+                "canonical",
+                "group",
+                "split",
+                "kind",
+                "method",
+                "quality",
+                "confidence",
+                "labels",
+                "pipeline",
+                "rights",
+                "state",
+            }
+        )
+        require(
+            obj["rights"] == "granted"
+            and obj["state"] == "approved"
+            and not blockers(canonical(obj))
+        )
+        require(all(HEX.fullmatch(obj[k]) for k in ("group", "source", "original")))
+        require(
+            isinstance(obj["locator"], dict)
+            and obj["locator"]
+            and isinstance(obj["pipeline"], dict)
+            and obj["pipeline"].get("version") == PIPELINE
+            and set(obj["locator"]).intersection(
+                {
+                    "lines",
+                    "page",
+                    "start_ms",
+                    "image",
+                    "cell",
+                    "paragraph",
+                    "slide_part",
+                    "sheet_part",
+                }
+            )
+        )
+        require(isinstance(obj["labels"], list) and all(isinstance(s, str) for s in obj["labels"]))
+        require(
+            isinstance(obj["kind"], str) and obj["method"] in {"native", "structured", "ocr", "asr"}
+        )
+        require(type(obj["quality"]) is int and 0 <= obj["quality"] <= 100)
+        require(obj["confidence"] is None or 0 <= obj["confidence"] <= 1)
+        require(
+            obj["quality"] >= filters["minimum"]
+            and (not filters["label"] or filters["label"] in obj["labels"])
+        )
+        key = obj["id"]
+        require(families.setdefault(key, obj["group"]) == obj["group"])
+        require(ids[key] == obj["split"] == split_for(obj["group"]))
+        require(sources.setdefault(obj["source"], obj["group"]) == obj["group"])
+        require(obj["canonical"] is (key not in seen))
+        seen.add(key)
+        evidence += 1
+    require(all(sources.get(group) == group for group in sources.values()))
+    require(seen == ids.keys() and evidence == meta["evidence"])
+    return meta
+
+
+def export(project: Project, destination: Path, *, label="", minimum=0, shard_size=10000) -> dict:
+    if destination.exists() or destination.is_symlink():
+        raise Problem("destination-exists")
+    if not 1 <= shard_size <= 1_000_000:
+        raise Problem("invalid-shard-size")
+    destination = destination.absolute()
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    stage = Path(tempfile.mkdtemp(prefix=".adf-", dir=destination.parent))
+    try:
+        with project.write():
+            write_bundle(project, stage, label, minimum, shard_size)
+            meta = validate(stage)
+            if destination.exists():
+                raise Problem("destination-exists")
+            project.db.execute(
+                "INSERT INTO exports(path,checksum,records) VALUES(?,?,?)",
+                (
+                    str(destination),
+                    checksum(stage / "manifest.adf.json"),
+                    sum(meta["counts"].values()),
+                ),
+            )
+            os.rename(stage, destination)
+        return meta
+    finally:
+        if stage.exists():
+            shutil.rmtree(stage)

@@ -1,0 +1,10 @@
+# ADR 0001 • Local evidence engine and native clients
+
+Accepted for phase 1. Python 3.12 is the validated baseline. SQLite transactions and worker processes permit a local deployment and fault containment. Rehashing and process startup cost throughput on small files. A separate service, GPU framework and external model manager would add operational complexity before an annotated quality baseline exists. Revisit after measuring larger corpora.
+
+- [Qt for Python](https://doc.qt.io/qtforpython-6/) Essentials supplies native tables, painting, dialogs, keyboard support and threads. QtAwesome supplies icon fonts. Ship dynamically under applicable Qt LGPL/GPL/commercial terms. Review font notices separately.
+- [Click](https://click.palletsprojects.com/) provides explicit parsing, exit handling, completion and hidden input. Rich provides terminal-aware tables. Python package metadata declares BSD-3-Clause and MIT respectively.
+- [PyAV](https://pyav.org/docs/stable/) supplies frame timestamps and bounded decoding without putting source URLs into shell commands. PyAV is BSD-3-Clause. Inspect the linked FFmpeg build, codec patents and component licenses before redistribution. Pillow uses MIT-CMU.
+- [pypdfium2](https://pypdfium2.readthedocs.io/en/stable/) provides native extraction, load errors, permission APIs and rendering in one backend. Review Apache/BSD and PDFium dependency notices. DefusedXML (PSFL) rejects DTDs. Tesseract (Apache-2.0) is an external optional executable.
+- [PocketSphinx](https://pocketsphinx.readthedocs.io/) 5.0.4 has a compatible Linux CPython 3.12 wheel with offline US English data. The newer source build required a compiler missing in this environment. BSD-family engine and acoustic model notices apply. Assess dictionary and language model provenance before distribution. The small [speech measurement](../../PERFORMANCE.md) supports experimental review only.
+- Reference testing uses generated content. Re-evaluate API changes and dependency health when refreshing uv.lock. This decision records engineering choices, not a release license clearance or SBOM.
