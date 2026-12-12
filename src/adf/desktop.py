@@ -281,6 +281,18 @@ class Window(QMainWindow):
         self.publish = button("Export JSONL", self.publish_bundle, "tray-arrow-up", "primary")
         controls.addWidget(self.publish)
         box.addLayout(controls)
+        self.reference: Path | None = None
+        check = layout(horizontal=True)
+        check.addWidget(button("Select holdout", self.select_reference, "file-search-outline"))
+        self.reference_name = label("No benchmark selected", "muted")
+        self.reference_name.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        check.addWidget(self.reference_name, 1)
+        self.clear_reference = button("Clear", lambda: self.set_reference(None))
+        self.clear_reference.setEnabled(False)
+        check.addWidget(self.clear_reference)
+        self.audit = button("Check overlap", self.audit_selection, "shield-check-outline")
+        check.addWidget(self.audit)
+        box.addLayout(check)
         self.summary = label("", "accent")
         box.addWidget(self.summary)
         self.tag.currentIndexChanged.connect(self.find_rows)
@@ -674,6 +686,37 @@ class Window(QMainWindow):
 
         self.start(operation, True)
 
+    def set_reference(self, path):
+        self.reference = path
+        self.reference_name.setText(path.name if path else "No benchmark selected")
+        self.clear_reference.setEnabled(path is not None)
+
+    def select_reference(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Select authorized benchmark (JSONL with text fields)"
+        )
+        if path:
+            self.set_reference(Path(path))
+
+    def audit_selection(self):
+        label = self.tag.currentData()
+        minimum = self.minimum.value()
+        reference = self.reference
+
+        def operation(p, task):
+            report = bundle.audit(p, label=label, minimum=minimum, holdout=reference)
+            counts = "{examples} examples   /   {variants} variants".format(**report)
+            if reference is None:
+                return counts + "   /   No holdout selected"
+            ids = ", ".join(str(i) for i in report["hit_record_ids"])
+            return (
+                counts
+                + f"   /   Benchmark hits {report['holdout_hits']}"
+                + (f"   /   Record IDs {ids}" if ids else "")
+            )
+
+        self.start(operation)
+
     def publish_bundle(self):
         path, _ = QFileDialog.getSaveFileName(self, "New dataset directory")
         if path:
@@ -681,6 +724,7 @@ class Window(QMainWindow):
                 "label": self.tag.currentData(),
                 "minimum": self.minimum.value(),
                 "shard_size": self.shard.value(),
+                "holdout": self.reference,
             }
 
             def operation(p, task):
@@ -690,10 +734,14 @@ class Window(QMainWindow):
             self.start(operation)
 
     def check_bundle(self):
-        path = Path(self.grid.current()["path"])
+        row = self.grid.current()
+        path = Path(row["path"])
+        reference = self.reference
 
         def operation(p, task):
-            meta = bundle.validate(path)
+            if bundle.checksum(path / "manifest.adf.json") != row["checksum"]:
+                raise Problem("manifest-changed")
+            meta = bundle.validate(path, holdout=reference)
             return f"Validation passed for {sum(meta['counts'].values())} records"
 
         self.start(operation)
@@ -716,6 +764,8 @@ class Window(QMainWindow):
         self.task.start()
 
     def error(self, reason):
+        if reason == "matching-holdout-required":
+            reason = "Select the original holdout file in Dataset Builder, then validate again."
         self.notice.setText("Operation failed   /   " + reason)
         QMessageBox.warning(self, "Operation failed", reason)
 

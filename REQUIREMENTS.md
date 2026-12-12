@@ -21,11 +21,11 @@ Module names resolve to `src/adf/<name>.py`. Test names resolve to `tests/test_<
 | 13 | Audio | P1 | Experimental | vision, speech | media | Two-track selection verified. ASR gave 4/9 word errors on one phrase. |
 | 14 | Multimodal fusion | P1 | Partial | store, timeline | regions, media | One active sidecar cue and three regions at 250 ms. Semantic alignment pending. |
 | 15 | Knowledge extraction | P1 | Partial | policy, store | engine | Two grounded text modes. No relation extraction. |
-| 16 | Deduplication | P0 | Partial | bundle | bundle | Six observations reduce to four examples in one component. No fuzzy matching. |
+| 16 | Deduplication | P0 | Partial | bundle, overlap | bundle, overlap | Six observations reduce to four examples. Normalized and lexical variants share splits. No semantic models. |
 | 17 | Quality | P0 | Experimental | policy | bundle | Threshold filter tested. No calibrated tiers. |
-| 18 | Training preparation | P1 | Partial | bundle | bundle | Split family kept together. Token budgets and benchmark overlap pending. |
+| 18 | Training preparation | P1 | Partial | bundle, overlap | overlap, cli | Supplied holdout hits block publication. Token budgets and cross-build stability pending. |
 | 19 | Schemas and lineage | P0 | Partial | models, store, bundle | bundle, regions | Temporal crop lineage verified. Schema migrations pending. |
-| 20 | Export | P0 | Partial | bundle | bundle | Two builds byte-identical. JSONL only. |
+| 20 | Export | P0 | Partial | bundle | bundle, overlap | Two builds byte-identical. Version 2 reference replay checked. JSONL only. |
 | 21 | Desktop | P0 | Partial | desktop, timeline, inspector | desktop, regions | Seek to a 200 ms state and filter region history. Playback and visual editor pending. |
 | 22 | CLI | P0 | Partial | cli | cli | JSON flow and error exits tested. Distributed execution pending. |
 | 23 | Scale and acceleration | P1 | Partial | engine, worker | engine | Bounded local worker. GPU and large archive throughput unverified. |
@@ -72,9 +72,9 @@ Module names resolve to `src/adf/<name>.py`. Test names resolve to `tests/test_<
 | 64 | Shared representation | P0 | Partial | models, regions | media, documents, regions | Original pixel bounds, time, PDF rectangle, cell and nested paths asserted. Graphs pending. |
 | 65 | Cross-source fusion | P1 | Partial | store, bundle | media, bundle | Exact copies retain all six evidence links. No semantic merge. |
 | 66 | Universal cleanup | P0 | Partial | regions, policy, store | regions, engine | Promotion edges reversible. Persistent margins flagged after three repeats. Visual masking pending. |
-| 67 | Cross-format dedup | P0 | Partial | bundle | media, bundle | Scan and image form one exact cluster. Structural matching pending. |
+| 67 | Cross-format dedup | P0 | Partial | bundle, overlap | media, overlap | Scan and image form one exact cluster. Lexical variants retained in one split. No AST comparison. |
 | 68 | Evidence quality | P1 | Experimental | bundle, policy | bundle | One canonical link per example. Source priority requires larger calibration. |
-| 69 | Composition | P1 | Partial | bundle, desktop | bundle | Preview count equals released count for test selection. Token mixtures pending. |
+| 69 | Composition | P1 | Partial | bundle, desktop | bundle, desktop | Preview and holdout audit verified. Token mixtures pending. |
 | 70 | Desktop workspaces | P1 | Partial | desktop, inspector, timeline | desktop, regions | Time seek and region selection tested. Document studio pending. |
 | 71 | CLI extension | P1 | Partial | cli | cli, regions | CLI time query equals desktop and engine results. No keychain references. |
 | 72 | Mixed archive acceptance | P0 | Planned | — | — | Require every member accounted for and zero missed governance blockers in a held-out mixed archive. |

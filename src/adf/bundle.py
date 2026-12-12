@@ -12,11 +12,12 @@ from pathlib import Path
 from typing import BinaryIO
 
 from .models import PIPELINE, Observation, Problem, canonical, digest
+from .overlap import HOLDOUT, RULE, Index
 from .policy import assess, blockers
 from .store import Project
 
 SPLITS = ("train", "validation", "test")
-SCHEMA = "adf.text/1"
+SCHEMA = "adf.text/2"
 HEX = re.compile("[a-f0-9]{64}")
 
 
@@ -75,11 +76,48 @@ def compose(project: Project, label: str = "", minimum: int = 0) -> dict:
     )
 
 
-def select(project: Project, label: str, minimum: int):
+def stage_selection(project: Project, label: str, minimum: int):
     db = project.db
     db.execute("DROP TABLE IF EXISTS temp.selection")
     db.execute("CREATE TEMP TABLE selection AS " + SELECTION, parameters(label, minimum))
     db.execute("CREATE INDEX temp.hash_order ON selection(hash)")
+
+
+def audit(project: Project, *, label="", minimum=0, holdout: Path | None = None) -> dict:
+    """Read-only preflight of approved examples. Never return reference content."""
+    with Index() as index:
+        index.holdout(holdout)
+        variants = hits = examples = 0
+        sample_ids: list[int] = []
+        sql = (
+            """SELECT r.id,r.clean FROM records r JOIN
+             (SELECT min(id) id,hash FROM ("""
+            + SELECTION
+            + """) GROUP BY hash) x ON r.id=x.id
+             ORDER BY x.hash"""
+        )
+        for row in project.db.execute(sql, parameters(label, minimum)):
+            examples += 1
+            related = index.add(row["clean"], str(row["id"]))
+            if HOLDOUT in related:
+                hits += 1
+                if len(sample_ids) < 20:
+                    sample_ids.append(row["id"])
+            elif related:
+                variants += 1
+        return {
+            "examples": examples,
+            "variants": variants,
+            "holdout_hits": hits,
+            "hit_record_ids": sample_ids,
+            "reference_sha256": index.reference,
+            "rule": RULE,
+        }
+
+
+def select(project: Project, label: str, minimum: int, holdout: Path | None):
+    db = project.db
+    stage_selection(project, label, minimum)
     if not db.execute("SELECT 1 FROM selection").fetchone():
         raise Problem("no-approved-records")
     if db.execute("SELECT 1 FROM selection WHERE rights!='granted'").fetchone():
@@ -91,7 +129,18 @@ def select(project: Project, label: str, minimum: int):
         if previous and previous["hash"] == row["hash"]:
             groups.join(previous["sha256"], row["sha256"])
         previous = row
-    return groups
+    with Index() as index:
+        index.holdout(holdout)
+        # One representative per exact digest suffices after the exact-family joins.
+        for row in db.execute("""SELECT r.clean,s.sha256 FROM records r
+             JOIN sources s ON s.id=r.source
+             JOIN (SELECT hash,min(id) id FROM selection GROUP BY hash) x ON x.id=r.id ORDER BY x.hash"""):
+            matches = index.add(row["clean"], row["sha256"])
+            if HOLDOUT in matches:
+                raise Problem("benchmark-overlap")
+            for other in matches:
+                groups.join(row["sha256"], other)
+        return groups, index.reference
 
 
 def line(value):
@@ -103,8 +152,10 @@ def checksum(path: Path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def write_bundle(project: Project, folder: Path, label: str, minimum: int, shard_size: int):
-    groups = select(project, label, minimum)
+def write_bundle(
+    project: Project, folder: Path, label: str, minimum: int, shard_size: int, holdout: Path | None
+):
+    groups, reference = select(project, label, minimum, holdout)
     db = project.db
     counts = dict.fromkeys(SPLITS, 0)
     files = {}
@@ -181,6 +232,7 @@ def write_bundle(project: Project, folder: Path, label: str, minimum: int, shard
         files[path.name] = checksum(path)
     manifest = {
         "schema": SCHEMA,
+        "overlap": {"rule": RULE, "reference_sha256": reference},
         "counts": counts,
         "evidence": evidence,
         "files": files,
@@ -200,9 +252,11 @@ def lines(path):
             yield obj
 
 
-def validate(folder: Path) -> dict:
+def validate(folder: Path, *, holdout: Path | None = None) -> dict:
     try:
-        return _validate(folder)
+        with Index() as index:
+            index.holdout(holdout)
+            return _validate(folder, index)
     except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError):
         raise Problem("invalid-dataset") from None
 
@@ -240,7 +294,7 @@ def validate_location(loc: dict) -> None:
         require(all(type(n) in (float, int) for n in loc["pdf_bounds"]) and x < right and y < top)
 
 
-def _validate(folder):
+def _validate(folder, index: Index):
     manifest = folder / "manifest.adf.json"
     require(all(p.is_file() and not p.is_symlink() for p in folder.iterdir()))
     require(manifest.stat().st_size <= 32 * 1024**2)
@@ -260,10 +314,20 @@ def _validate(folder):
         and type(meta["evidence"]) is int
         and all(type(n) is int and n >= 0 for n in meta["counts"].values())
     )
-    require(
-        meta["schema"] == SCHEMA
-        and set(meta) == {"schema", "counts", "evidence", "files", "filters", "shard_size"}
-    )
+    keys = {"schema", "counts", "evidence", "files", "filters", "shard_size"}
+    legacy = meta["schema"] == "adf.text/1"
+    if legacy:
+        require(set(meta) == keys)
+    else:
+        require(meta["schema"] == SCHEMA and set(meta) == keys | {"overlap"})
+        require(
+            set(meta["overlap"]) == {"rule", "reference_sha256"} and meta["overlap"]["rule"] == RULE
+        )
+        reference = meta["overlap"]["reference_sha256"]
+        if reference is not None:
+            require(HEX.fullmatch(reference))
+            if index.reference != reference:
+                raise Problem("matching-holdout-required")
     require(
         set(meta["counts"]) == set(SPLITS)
         and type(meta["shard_size"]) is int
@@ -288,6 +352,11 @@ def _validate(folder):
             )
             key = digest(obj["text"])
             require(obj["id"] == key and key not in ids)
+            matches = index.add(obj["text"], split)
+            if HOLDOUT in matches:
+                raise Problem("benchmark-overlap")
+            if matches - {split}:
+                raise Problem("cross-split-overlap")
             ids[key] = split
             counts[split] += 1
         require(counts[split] > before)
@@ -364,7 +433,15 @@ def _validate(folder):
     return meta
 
 
-def export(project: Project, destination: Path, *, label="", minimum=0, shard_size=10000) -> dict:
+def export(
+    project: Project,
+    destination: Path,
+    *,
+    label="",
+    minimum=0,
+    shard_size=10000,
+    holdout: Path | None = None,
+) -> dict:
     if destination.exists() or destination.is_symlink():
         raise Problem("destination-exists")
     if not 1 <= shard_size <= 1_000_000:
@@ -374,8 +451,8 @@ def export(project: Project, destination: Path, *, label="", minimum=0, shard_si
     stage = Path(tempfile.mkdtemp(prefix=".adf-", dir=destination.parent))
     try:
         with project.write():
-            write_bundle(project, stage, label, minimum, shard_size)
-            meta = validate(stage)
+            write_bundle(project, stage, label, minimum, shard_size, holdout)
+            meta = validate(stage, holdout=holdout)
             if destination.exists():
                 raise Problem("destination-exists")
             project.db.execute(

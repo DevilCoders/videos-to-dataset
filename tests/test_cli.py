@@ -41,3 +41,18 @@ def test_password_stdin(tmp_path):
     assert run(tmp_path, "sources")[0]["status"] == "wrong-password"
     run(tmp_path, "ingest", "--password-stdin", path, stdin="sentinel-adf-123\n")
     assert run(tmp_path, "inspect", "1")["clean"] == "Matrix multiplication"
+
+
+def test_benchmark_gate(tmp_path):
+    source = tmp_path / "notes.txt"
+    source.write_text("A  shared example.")
+    ref = tmp_path / "holdout.jsonl"
+    ref.write_text('{"text":"a shared example."}\n')
+    run(tmp_path, "ingest", source)
+    run(tmp_path, "review", "1", "approved")
+    run(tmp_path, "rights", "1", "granted")
+    assert run(tmp_path, "audit", "--holdout", ref, code=4)["holdout_hits"] == 1
+    assert (
+        run(tmp_path, "export", tmp_path / "out", "--holdout", ref, code=1)["error"]
+        == "benchmark-overlap"
+    )

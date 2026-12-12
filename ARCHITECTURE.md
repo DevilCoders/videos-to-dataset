@@ -18,3 +18,7 @@ The project directory is the synchronization boundary. CLI and Qt import the sam
 ## Phase 2
 
 `regions.py` groups OCR words and tracks spatial observations inside the worker. `store.Project.timeline` is the authoritative time query for the desktop and CLI. `timeline.py` plots event coordinates independently of raw text. See [ADR 0002](docs/adr/0002-temporal-evidence.md). Media and PDF extraction revisions are included in cache keys. Project schema 1 and adf.text/1 remain readable. A failed same-hash retry preserves the prior successful snapshot and records a retry-failed event. A detected input change invalidates the previous snapshot.
+
+## Phase 3
+
+`overlap.Index` implements [lexical matching](docs/adr/0003-overlap.md) for selection audit, release composition and independent validation. Audit reads approved observations without modifying the project. During export, variant edges connect existing disjoint sets before deterministic split assignment. The validator indexes the shard contents independently, including holdout replay when applicable. The desktop validates the manifest against its local export history first. The SQLite project schema stays at 1. The release manifest advances to adf.text/2.

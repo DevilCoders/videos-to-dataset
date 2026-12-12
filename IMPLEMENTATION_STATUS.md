@@ -1,4 +1,4 @@
-# Implementation status • 0.2.0, unreleased
+# Implementation status • 0.3.0, unreleased
 
 Base revision `617e502` on upstream master. The original checkout contained requirements, design and README only. The first phase, published to master as b0b18ea, implements a working Linux desktop, CLI and shared offline engine. It is suitable for supervised evaluation. Production qualification is outstanding. See the [matrix](REQUIREMENTS.md) for all 73 IDs.
 
@@ -21,10 +21,16 @@ Video ingestion now detects brief changes, proposes spatial tracks, preserves fu
 
 The full local Linux suite collected and passed 46 tests with no skips. Ruff lint and formatting, Mypy over 16 modules, frozen all-extras installation and wheel build passed. The annotated lesson retained four of four changes with zero character edits across 84 synthetic technical characters. [Performance](PERFORMANCE.md) records fixture scope. The larger real-world scenarios remain unverified.
 
+## Split protection phase
+
+The temporal phase was published to master as e1ce9e7. Version 0.3 connects similar approved text into common split families without dropping variant payloads. Both clients support a local benchmark JSONL. A matching example blocks release. Validating a reference-checked build requires replaying the original benchmark. See the [matching rule and limits](docs/adr/0003-overlap.md) and [manifest changes](DATASET_SCHEMA.md).
+
+The final Linux suite passed all 61 cases without skips, including exhaustive comparison on a seeded family, detection of repacked cross-split variants and desktop and CLI benchmark reporting. Ruff lint and formatting and Mypy over 17 modules passed. A clean core-only wheel installation completed ingestion, review, audit, export and reference replay outside the checkout. Validation without the required reference failed as intended. No remote CI result is asserted.
+
 ## Next session
 
-1. Read AGENTS.md, specifications and design references, these notes, the [architecture](ARCHITECTURE.md), both ADRs and the [roadmap](ROADMAP.md). Inspect the checkout and rerun [checks](TESTING.md). Preserve existing contracts and decisions.
+1. Read AGENTS.md, specifications and design references, these notes, the [architecture](ARCHITECTURE.md), all ADRs and the [roadmap](ROADMAP.md). Inspect the checkout and rerun [checks](TESTING.md). Preserve existing contracts and decisions.
 2. Prioritize remaining requirements 5–10, 13–14, 27 and 31. Add moving and obscured technical panels, lower-resolution screen text, multiple independent histories and continuous speech to the fixture corpus. Compare candidate changes against current per-track accuracy, leakage and false rejection. Add timestamped review of original media and split or merge corrections without overwriting evidence.
 3. Evaluate an explicitly installed, hash-verified stronger local ASR engine for WER, timing, license and resource use. Keep the CPU fallback and uncertainty gates. The current speech backend is experimental.
-4. Address worker process-tree containment, missing inputs, multi-client lifecycle, schema migration, persistent split assignments and near-duplicate leakage before release. Add regression tests for new gates.
+4. Address worker process-tree containment, missing inputs, multi-client lifecycle, schema migration, stable split assignments across builds and held-out lexical threshold calibration before release. Add regression tests for new gates.
 5. Update traceability, limitations and measurements. Do not equate fixture success with acceptance of the full mixed course, defensive security or archive scenarios.

@@ -352,7 +352,21 @@ def compose(**filters):
 
 
 @cli.command()
+@click.option("--holdout", type=PATH, help="Local JSONL with one text field per benchmark row.")
+@click.option("--label", default="")
+@click.option("--minimum", type=click.IntRange(0, 100), default=0)
+def audit(**filters):
+    """Check selected text for variants and benchmark overlap before export."""
+    with project() as p:
+        result = bundle.audit(p, **filters)
+        show(result)
+        if result["holdout_hits"]:
+            raise click.exceptions.Exit(4)
+
+
+@cli.command()
 @click.argument("destination", type=PATH)
+@click.option("--holdout", type=PATH, help="Reject exact and near matches to this benchmark JSONL.")
 @click.option("--label", default="")
 @click.option(
     "--minimum", type=click.IntRange(0, 100), default=0, help="Minimum heuristic quality."
@@ -366,9 +380,10 @@ def export(destination, **filters):
 
 @cli.command()
 @click.argument("folder", type=PATH)
-def validate(folder):
+@click.option("--holdout", type=PATH, help="Original benchmark JSONL if used at export.")
+def validate(folder, holdout):
     """Check bundle hashes, schema, rights assertions and split consistency."""
-    show(bundle.validate(folder))
+    show(bundle.validate(folder, holdout=holdout))
 
 
 @cli.command()

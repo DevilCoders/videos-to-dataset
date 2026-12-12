@@ -39,3 +39,31 @@ def test_desktop_workflow(project, tmp_path, monkeypatch):
             app.processEvents()
             assert w.page == page and not w.grab().isNull()
     w.close()
+
+
+def test_desktop_benchmark_gate(project, tmp_path, monkeypatch):
+    from adf.engine import ingest
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    source = tmp_path / "chapter.txt"
+    source.write_text("A small fact.")
+    ingest(project, [source])
+    project.decide(1, "approved")
+    project.rights(1, "granted")
+    ref = tmp_path / "benchmark.jsonl"
+    ref.write_text('{"text":"A small fact."}')
+    app = QApplication.instance() or QApplication([])
+    w = Window(project.root)
+    w.go("Dataset Builder")
+    w.set_reference(ref)
+    w.audit.click()
+    for _ in range(250):
+        QTest.qWait(20)
+        if w.task is None:
+            break
+    assert w.task is None and "Benchmark hits 1" in w.notice.text()
+    assert "Record IDs 1" in w.notice.text()
+    w.clear_reference.click()
+    app.processEvents()
+    assert w.reference is None
+    w.close()

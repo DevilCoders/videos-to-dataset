@@ -1,6 +1,11 @@
 # Changelog
 
-## 0.2.0 • Unreleased
+## 0.3.0 • Unreleased
+
+- Added normalized and high-similarity variant grouping, optional benchmark exclusion, CLI and Qt overlap audit and independent split checks.
+- Added adf.text/2 manifests with required holdout replay for reference-checked builds. The reader retains support for adf.text/1 and applies current lexical leakage checks.
+
+## 0.2.0 • Temporal development snapshot
 
 - Added motion-sensitive sampling, tracked OCR crops, persistent margin flags, source position maps, time and region filters and a clickable evidence timeline.
 - Added selectable audio tracks, mixed-page PDF image OCR, crop validation and recovery of unchanged source snapshots after failed retries.

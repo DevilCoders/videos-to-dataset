@@ -1,6 +1,6 @@
 [project]
 name = "ai-dataset-factory"
-version = "0.2.0"
+version = "0.3.0"
 description = "Local evidence-first dataset engineering workstation"
 requires-python = ">=3.11,<3.15"
 dependencies = [

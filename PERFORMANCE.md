@@ -16,3 +16,7 @@ The current implementation starts a worker per uncached source, reads new files 
 ## Temporal regression fixture
 
 Run `python -m benchmarks.lesson` with FFmpeg, DejaVu Sans and Tesseract English installed. The fixture generates a 1.6 s 1280×640 H.264 lesson at 10 fps with two content areas, a fixed promotion, an overlapping same-stem caption and a distractor. On this Linux environment, expected states at 0, 200, 400 and 1000 ms were all observed. Maximum timing error was 0 ms at a 75 ms matching tolerance. Three spatial tracks remained separate. The eight technical observations had zero missing or rejected regions and 0 character edits across 84 reference characters. Four promotion observations were rejected. These results cover one high-contrast synthetic layout only. No speech is present in this fixture. The separate speech result above remains applicable.
+
+## Split check regression
+
+The seeded test compares the prefix index with exhaustive four-token Jaccard matching for 60 variants (1,770 unordered pairs). It passed with no disagreement. In one Linux rerun with overlap indexing enabled, the 1,020-observation text fixture took 1.5066 s to ingest, 0.0119 s to reuse the ten checkpoints and 1.1732 s to export and validate 1,001 distinct examples. This small corpus largely exercises normalized exact matching. The two timing runs have uncontrolled host load. They do not measure scaling or isolate the cost of the new index.

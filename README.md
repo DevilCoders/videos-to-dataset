@@ -1,6 +1,6 @@
 # AI Dataset Factory
 
-An offline Python engine, native Qt desktop and `adf` CLI for turning authorized course material into reviewable text and code datasets. Version 0.2.0 implements the first two phases of the [73 requirements](REQUIREMENTS.md). **Use for supervised evaluation.** Review is mandatory. The full production acceptance scenarios remain open.
+An offline Python engine, native Qt desktop and `adf` CLI for turning authorized course material into reviewable text and code datasets. Version 0.3.0 implements the first three phases of the [73 requirements](REQUIREMENTS.md). **Use for supervised evaluation.** Review is mandatory. The full production acceptance scenarios remain open.
 
 ![Actual Qt window after processing a generated linear algebra lesson](docs/workstation.png)
 
@@ -74,9 +74,21 @@ adf ingest --audio-track 2 ./course/lesson.mkv
 
 Audio tracks are numbered from one, in audio-stream order. Choose **Audio track** for a multi-track source on the desktop. Changing tracks re-extracts that source and resets its rights and reviews. Repeating an import without an override reuses the saved choice for identical bytes. A failed retry on unchanged bytes preserves the previous successful snapshot. Inspect `adf history events` for the failure reason.
 
+### Prevent train and evaluation overlap
+
+Distinct versions of similar text are retained in a common split. Exact clean duplicates still produce a single example. Use **Dataset Builder → Select holdout** to select a private local UTF-8 JSONL file with one nonempty `text` field per object. Keep it outside your training input tree. **Check overlap** reports the number of matching examples and up to 20 project record IDs. Review the matching records before release. Without a holdout, the check compares selected examples only.
+
+```sh
+adf --json audit --holdout ./evaluation.jsonl
+adf export ./release-02 --holdout ./evaluation.jsonl
+adf validate ./release-02 --holdout ./evaluation.jsonl
+```
+
+Export always rechecks for overlap. If a reference is used, validation requires the same file contents. To validate a prior build from the desktop, select its original holdout in Dataset Builder before opening Exports. The local selection lasts for this window. [Matching rules](docs/adr/0003-overlap.md) are lexical and cannot establish the absence of all contamination.
+
 ### Automation
 
-Global flags precede commands. `--json` emits JSON on stdout and machine errors on stderr. Human-readable progress goes to stderr on terminals. Use `NO_COLOR=1` for plain output. Return codes are 0 for success, 1 for an operation or policy failure, 2 for invalid usage, 3 for a completed batch with failed inputs, and 130 for cancellation. Warnings and no-text sources can occur in successful batches. Inspect sources and individual records. Use `--limit` and `--offset` on paginated listings. Click can generate shell completion, e.g. `_ADF_COMPLETE=bash_source adf > adf-completion.bash`.
+Global flags precede commands. `--json` emits JSON on stdout and machine errors on stderr. Human-readable progress goes to stderr on terminals. Use `NO_COLOR=1` for plain output. Return codes are 0 for success, 1 for an operation or policy failure, 2 for invalid usage, 3 for a completed batch with failed inputs, 4 for benchmark hits during audit, and 130 for cancellation. Warnings and no-text sources can occur in successful batches. Inspect sources and individual records. Use `--limit` and `--offset` on paginated listings. Click can generate shell completion, e.g. `_ADF_COMPLETE=bash_source adf > adf-completion.bash`.
 
 ## Scope
 
