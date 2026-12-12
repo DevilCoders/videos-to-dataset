@@ -1,6 +1,6 @@
 # AI Dataset Factory
 
-An offline Python engine, native Qt desktop and `adf` CLI for turning authorized course material into reviewable text and code datasets. Version 0.1.0 implements the first end-to-end phase of the [73 requirements](REQUIREMENTS.md). **Use for supervised evaluation.** Review is mandatory. The full production acceptance scenarios remain open.
+An offline Python engine, native Qt desktop and `adf` CLI for turning authorized course material into reviewable text and code datasets. Version 0.2.0 implements the first two phases of the [73 requirements](REQUIREMENTS.md). **Use for supervised evaluation.** Review is mandatory. The full production acceptance scenarios remain open.
 
 ![Actual Qt window after processing a generated linear algebra lesson](docs/workstation.png)
 
@@ -58,6 +58,21 @@ Approval and training permission use **record** and **source** IDs respectively.
 ### Desktop
 
 Add files or folders with the toolbar, drag and drop, or Ctrl+O and Ctrl+Shift+O. Select a source on the dashboard for the first record. Double-click for all observations. Media Analysis opens a timeline including matching subtitle files. Use Encrypted PDFs to retry locked documents. Review Queue shows pending decisions. Inspect original extraction, preview with OCR boxes when available, clean text and provenance. Reset, reject, tag or approve in the inspector. Use Rights in Source Library after checking authorization. Open Dataset Builder to preview a selection, adjust filters and write JSONL. Validate past builds under Exports. F5 refreshes after changes in another client. The theme switch is persistent.
+
+### Review a timed lesson
+
+![Desktop inspection of a generated 200 ms edit and matching subtitle](docs/timeline.png)
+
+Add a video and a same-stem SRT or VTT file in one folder. In **Media Analysis**, double-click the source. Click or drag over the three lanes or enter a millisecond timestamp. **At cursor** shows the last observed visual state and cues or speech active at that time. The table shows the actual sample timestamp, which can differ from the cursor. Switch off **At cursor** to browse the full sequence. Select a region number to trace a single spatial candidate. Its crop, confidence, OCR boxes and original position are linked to the selected record. Orange marks rejected or blocked observations. This is sampled evidence review, without real-time video playback.
+
+```sh
+adf timeline 1 --at-ms 250
+adf timeline 1 --track 1
+adf inspect --source 1
+adf ingest --audio-track 2 ./course/lesson.mkv
+```
+
+Audio tracks are numbered from one, in audio-stream order. Choose **Audio track** for a multi-track source on the desktop. Changing tracks re-extracts that source and resets its rights and reviews. Repeating an import without an override reuses the saved choice for identical bytes. A failed retry on unchanged bytes preserves the previous successful snapshot. Inspect `adf history events` for the failure reason.
 
 ### Automation
 

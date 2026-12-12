@@ -23,6 +23,7 @@ class Input:
     depth: int
     budget: list[int]
     password: str | None = None
+    audio_track: int | None = None
 
 
 @dataclass(frozen=True)
@@ -105,7 +106,7 @@ ADAPTERS = (
         "sampled media",
         frozenset(CONTAINERS),
         is_media,
-        lambda source: media(source.stream, source.ext),
+        lambda source: media(source.stream, source.ext, source.audio_track),
     ),
     Adapter("native or plain text", frozenset(CODE | TEXT), lambda ext, b: True, native),
 )
@@ -117,6 +118,7 @@ def extract(
     ext: str,
     password: str | None = None,
     *,
+    audio_track: int | None = None,
     depth: int = 0,
     budget: list[int] | None = None,
 ) -> Extraction:
@@ -125,7 +127,9 @@ def extract(
     if budget is None:
         budget = [64 * 1024**2, 2048]
     reader = next(a for a in ADAPTERS if a.detect(ext, magic))
-    return reader.read(Input(stream, ext, depth, budget, password if reader is PDF else None))
+    return reader.read(
+        Input(stream, ext, depth, budget, password if reader is PDF else None, audio_track)
+    )
 
 
 def main():
@@ -149,7 +153,12 @@ def main():
         if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_INPUT:
             raise Problem("input-limit")
         with os.fdopen(fd, "rb") as stream:
-            out = extract(stream, path.suffix.lower()[1:], args.get("password"))
+            out = extract(
+                stream,
+                path.suffix.lower()[1:],
+                args.get("password"),
+                audio_track=args.get("audio_track"),
+            )
             result = canonical(asdict(out)).encode()
             if len(result) > MAX_RESULT:
                 raise Problem("result-limit")

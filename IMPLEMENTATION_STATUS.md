@@ -1,6 +1,6 @@
-# Implementation status • 0.1.0, unreleased
+# Implementation status • 0.2.0, unreleased
 
-Base revision `617e502` on upstream master. The original checkout contained requirements, design and README only. This phase implements a working Linux desktop, CLI and shared offline engine. It is suitable for supervised evaluation. Production qualification is outstanding. See the [matrix](REQUIREMENTS.md) for all 73 IDs.
+Base revision `617e502` on upstream master. The original checkout contained requirements, design and README only. The first phase, published to master as b0b18ea, implements a working Linux desktop, CLI and shared offline engine. It is suitable for supervised evaluation. Production qualification is outstanding. See the [matrix](REQUIREMENTS.md) for all 73 IDs.
 
 ## What runs
 
@@ -9,16 +9,22 @@ Base revision `617e502` on upstream master. The original checkout contained requ
 - Raw/clean comparison, verbatim restoration, tagged evidence, quarantine, explicit review and rights decisions. Source timelines include same-stem subtitle cues. UI offers two themes, drag and drop, job controls, host CPU/RAM/disk readings and an export selection preview.
 - Exact clusters, composition, grouped splits, deterministic JSONL shards, checksums and separate evidence links. No production authorization is implied by validation.
 
-## Evidence from this session
+## Evidence from the initial phase
 
 Linux x86-64, Python 3.12.14, UV 0.13.9, Qt 6.12.1, Tesseract 5.5.0 English, FFmpeg 7.1.5. `uv lock --check`, Ruff lint and format checks and Mypy over 14 source files passed. `pytest -ra` collected 34 cases, all passed, none skipped. Includes subprocess CLI, isolated PDF credentials, generated MP4 and WAV, and native Qt offscreen interactions. [Dashboard screenshot](docs/workstation.png) was rendered from a temporary six-file generated lesson. No third-party corpus was used.
 
 Built a wheel, installed it in a fresh environment with only core dependencies, ran it outside the checkout, and verified ingestion through validated one-row export. Initial installation needed registry access for a dependency absent from the offline cache. Offline operation requires installed dependencies. [Benchmark](PERFORMANCE.md) repeated successfully with 1,001 distinct examples. Speech remains experimental at four word errors in one nine-word generated phrase. No hardware acceleration, real display interaction, remote CI run, cross-platform package, held-out accuracy, large-scale soak test or adversarial sandbox audit was verified.
 
+## Temporal and mixed document phase
+
+Video ingestion now detects brief changes, proposes spatial tracks, preserves full-frame crop positions and flags recurring margins. The [Qt timeline](docs/timeline.png) and CLI share millisecond seeking and per-track filtering. Audio selection, selective mixed PDF image OCR and same-hash retry protection are available. The [processing contract](docs/processing.md) describes the limits. This is sampled-state inspection. It does not reconstruct scrolling code or reliably recognize window identity.
+
+The full local Linux suite collected and passed 46 tests with no skips. Ruff lint and formatting, Mypy over 16 modules, frozen all-extras installation and wheel build passed. The annotated lesson retained four of four changes with zero character edits across 84 synthetic technical characters. [Performance](PERFORMANCE.md) records fixture scope. The larger real-world scenarios remain unverified.
+
 ## Next session
 
-1. Read AGENTS.md, specifications and design references, these notes, the [architecture](ARCHITECTURE.md), [ADR](docs/adr/0001-local-core.md) and [roadmap](ROADMAP.md). Inspect the checkout and rerun [checks](TESTING.md). Preserve existing contracts and decisions.
-2. Prioritize requirements 5–8, 13–14, 27 and 31. Extend `tests/test_media.py` with a generated mixed lesson containing brief edits, a persistent overlay, two technical regions, a timed caption and a deliberate unrelated cue. Store authorized annotations in source code. Measure change recall, false rejection, CER, WER and temporal error independently.
-3. Add source-linked region tracks and seekable review to the existing inspector and timeline. Keep original pixel coordinates and timestamps across crops. Compare an explicitly installed, hash-verified stronger local ASR backend on the same fixtures before enabling any new default. Stop short of auto-approving estimates.
-4. Address worker process-tree containment, mixed native/scanned PDF pages, missing inputs and source lifecycle, multi-client edit races, schema migration, persistent split assignments and near-duplicate leakage before release. Add a test for every new gate.
-5. Update traceability, limitations and measurements. Do not equate implementation of a single fixture with completion of the full mixed course, defensive security or archive scenarios.
+1. Read AGENTS.md, specifications and design references, these notes, the [architecture](ARCHITECTURE.md), both ADRs and the [roadmap](ROADMAP.md). Inspect the checkout and rerun [checks](TESTING.md). Preserve existing contracts and decisions.
+2. Prioritize remaining requirements 5–10, 13–14, 27 and 31. Add moving and obscured technical panels, lower-resolution screen text, multiple independent histories and continuous speech to the fixture corpus. Compare candidate changes against current per-track accuracy, leakage and false rejection. Add timestamped review of original media and split or merge corrections without overwriting evidence.
+3. Evaluate an explicitly installed, hash-verified stronger local ASR engine for WER, timing, license and resource use. Keep the CPU fallback and uncertainty gates. The current speech backend is experimental.
+4. Address worker process-tree containment, missing inputs, multi-client lifecycle, schema migration, persistent split assignments and near-duplicate leakage before release. Add regression tests for new gates.
+5. Update traceability, limitations and measurements. Do not equate fixture success with acceptance of the full mixed course, defensive security or archive scenarios.

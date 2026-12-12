@@ -35,6 +35,7 @@ from .engine import ingest
 from .inspector import Inspector
 from .models import Problem
 from .store import Project
+from .timeline import Timeline
 from .widgets import GREEN, Banner, Chart, Grid, brand, button, icon, label, layout, panel, theme
 
 NAV = {
@@ -287,8 +288,11 @@ class Window(QMainWindow):
         self.main.addWidget(self.composer)
 
     def browser(self):
+        self.timeline = Timeline()
+        self.timeline.changed.connect(self.find_rows)
+        self.main.addWidget(self.timeline)
         self.inspector = Inspector(self.project)
-        self.inspector.changed.connect(self.refresh)
+        self.inspector.changed.connect(self.review_changed)
         self.inspector.setMinimumHeight(208)
         self.main.addWidget(self.inspector, 3)
         frame, box = panel(margin=9)
@@ -308,6 +312,8 @@ class Window(QMainWindow):
         controls.addStretch()
         self.open_records = button("Records", self.drill)
         self.grant = button("Rights", self.change_rights, "shield-check-outline")
+        self.audio = button("Audio track", self.choose_audio)
+        controls.addWidget(self.audio)
         self.retry = button("Unlock PDF", self.unlock, "lock-outline")
         self.validate = button("Validate", self.check_bundle, "check")
         self.info = button("Details", self.source_info, "information-outline")
@@ -391,6 +397,9 @@ class Window(QMainWindow):
         self.offset = 0
         self.filters = filters
         self.search.clear()
+        self.timeline.setVisible("timeline" in filters)
+        if "timeline" in filters:
+            self.timeline.bind(self.project.timeline_index(filters["timeline"]), reset=True)
         self.viewport_area.verticalScrollBar().setValue(0)
         for group in (self.nav, self.tabs):
             for name, b in group.items():
@@ -414,7 +423,13 @@ class Window(QMainWindow):
         self.grant.setVisible(page in SOURCES - {"Encrypted PDFs"})
         self.info.setVisible(page in SOURCES)
         self.retry.setVisible(page == "Encrypted PDFs")
+        self.audio.setVisible(page == "Media Analysis")
         self.validate.setVisible(page == "Exports")
+        self.refresh()
+
+    def review_changed(self):
+        if "timeline" in self.filters:
+            self.timeline.bind(self.project.timeline_index(self.filters["timeline"]))
         self.refresh()
 
     def find_rows(self):
@@ -479,8 +494,8 @@ class Window(QMainWindow):
             rows = p.sources(self.search.text(), *args)
             keys = ["id", "path", "format", "bytes", "status", "records", "rights"]
         elif "timeline" in self.filters:
-            rows = p.timeline(self.filters["timeline"], *args)
-            keys = ["id", "excerpt", "start_ms", "end_ms", "kind", "method", "source", "state"]
+            rows = p.timeline(self.filters["timeline"], *args, **self.timeline.filters())
+            keys = ["id", "excerpt", "start_ms", "end_ms", "track", "kind", "source", "state"]
             self.title.setText("Timeline")
         elif page in RECORDS or page == "Dataset Builder":
             state = {
@@ -547,6 +562,10 @@ class Window(QMainWindow):
         r = self.grid.current()
         for b in (self.open_records, self.grant, self.retry, self.validate, self.info):
             b.setEnabled(bool(r))
+        if self.page == "Media Analysis":
+            self.audio.setEnabled(
+                bool(r and len(json.loads(r["metadata"]).get("audio_tracks", [])) > 1)
+            )
         if self.page == "Encrypted PDFs":
             self.retry.setEnabled(
                 bool(r and r["status"] in ("password-required", "wrong-password"))
@@ -558,6 +577,8 @@ class Window(QMainWindow):
                 rid = first[0]["id"]
         elif r and self.page in RECORDS:
             rid = r["id"]
+        if r and "timeline" in self.filters and not self.timeline.scope.isChecked():
+            self.timeline.highlight(r["start_ms"])
         self.inspector.load(rid)
 
     def drill(self, *_):
@@ -621,10 +642,33 @@ class Window(QMainWindow):
         if path:
             self.start_ingest([Path(path)])
 
-    def start_ingest(self, paths, password=None):
+    def choose_audio(self):
+        row = self.grid.current()
+        data = json.loads(row["metadata"])
+        options = [
+            f"{t['track']}   •   {t['codec']}   •   {t['sample_rate']} Hz"
+            for t in data["audio_tracks"]
+        ]
+        choice, ok = QInputDialog.getItem(
+            self,
+            "Select audio track",
+            "Reprocessing a different track will reset this source’s rights and reviews.",
+            options,
+            data["audio_track"] - 1,
+            False,
+        )
+        if ok and options.index(choice) + 1 != data["audio_track"]:
+            self.start_ingest([Path(row["path"])], audio_track=options.index(choice) + 1)
+
+    def start_ingest(self, paths, password=None, audio_track=None):
         def operation(p, task):
             job = ingest(
-                p, paths, password=password, progress=task.checkpoint, cancel=task.cancel.is_set
+                p,
+                paths,
+                password=password,
+                audio_track=audio_track,
+                progress=task.checkpoint,
+                cancel=task.cancel.is_set,
             )
             return f"Job #{job['id']}  {job['state']}   •   {job['done']} files   •   {job['cached']} cached   •   {job['errors']} errors"
 

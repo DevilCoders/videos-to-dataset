@@ -129,25 +129,85 @@ class Project:
             )
             self.event("record", record, mode, {"previous": row["hash"], "current": digest(text)})
 
-    def timeline(self, source: int, limit=100, offset=0):
-        """Link same-stem subtitle cues to sampled states by time, never by generated text."""
+    def _timeline_sources(self, source: int) -> list[int]:
         path = Path(self.one("SELECT path FROM sources WHERE id=?", source)["path"])
-        stem = str(path.with_suffix(""))
         candidates = [source]
         for row in self.rows(
-            "SELECT id,path FROM sources WHERE family=(SELECT family FROM sources WHERE id=?) AND format IN ('srt','vtt')",
+            """SELECT id,path FROM sources WHERE family=(SELECT family FROM sources WHERE id=?)
+               AND format IN ('srt','vtt')""",
             source,
         ):
-            if str(Path(row["path"]).with_suffix("")) == stem:
+            if Path(row["path"]).stem == path.stem:
                 candidates.append(row["id"])
+        return candidates
+
+    def timeline_index(self, source: int) -> dict:
+        """Small event coordinates for rendering without loading payloads or previews."""
+        meta = json.loads(self.one("SELECT metadata FROM sources WHERE id=?", source)["metadata"])
+        events = self.rows(
+            """SELECT kind,state,json_extract(locator,'$.start_ms') start_ms,
+                json_extract(locator,'$.end_ms') end_ms,json_extract(locator,'$.track') track
+                FROM records WHERE source IN (SELECT value FROM json_each(?))
+                AND json_type(locator,'$.start_ms')='integer' AND json_type(locator,'$.members') IS NULL
+                ORDER BY start_ms,id""",
+            canonical(self._timeline_sources(source)),
+        )
+        return {
+            "events": events,
+            "duration_ms": meta.get("duration_ms"),
+            "truncated_ms": meta.get("truncated_ms"),
+        }
+
+    def timeline(
+        self,
+        source: int,
+        limit=100,
+        offset=0,
+        *,
+        at_ms: int | None = None,
+        track: int | None = None,
+    ):
+        """Show observed states and overlapping speech/cues. Intervals are half-open."""
+        candidates = self._timeline_sources(source)
+        latest = None
+        if at_ms is not None:
+            meta = json.loads(
+                self.one("SELECT metadata FROM sources WHERE id=?", source)["metadata"]
+            )
+            if at_ms < 0:
+                raise Problem("negative-time")
+            if at_ms >= meta.get("duration_ms", at_ms + 1):
+                return []
+            if at_ms < meta.get("truncated_ms", at_ms + 1):
+                if "sample_ms" in meta:
+                    # Include withheld sample times to avoid carrying older evidence forward.
+                    latest = max((ms for ms in meta["sample_ms"] if ms <= at_ms), default=None)
+                else:
+                    latest = self.one(
+                        """SELECT max(json_extract(locator,'$.start_ms')) stamp
+                        FROM records WHERE source=? AND kind='image'
+                        AND json_extract(locator,'$.start_ms')<=?
+                        AND json_type(locator,'$.members') IS NULL""",
+                        source,
+                        at_ms,
+                    )["stamp"]
         return self.rows(
-            """SELECT r.id,source,kind,method,state,
+            """WITH events AS (
+            SELECT id,source,kind,method,state,
             json_extract(locator,'$.start_ms') start_ms,json_extract(locator,'$.end_ms') end_ms,
-            substr(clean,1,160) excerpt FROM records r
+            json_extract(locator,'$.track') track,substr(clean,1,160) excerpt FROM records
             WHERE source IN (SELECT value FROM json_each(?))
-            AND json_type(locator,'$.start_ms')='integer' AND json_type(locator,'$.members') IS NULL
-            ORDER BY start_ms,r.id LIMIT ? OFFSET ?""",
+            AND json_type(locator,'$.start_ms')='integer' AND json_type(locator,'$.members') IS NULL)
+            SELECT * FROM events WHERE (? IS NULL OR track=?)
+            AND (? IS NULL OR (kind='image' AND start_ms=?) OR (start_ms<=? AND end_ms>?))
+            ORDER BY start_ms,id LIMIT ? OFFSET ?""",
             canonical(candidates),
+            track,
+            track,
+            at_ms,
+            latest,
+            at_ms,
+            at_ms,
             limit,
             offset,
         )

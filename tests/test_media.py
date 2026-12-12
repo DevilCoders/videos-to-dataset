@@ -141,3 +141,83 @@ def test_speech_adapter(project, tmp_path):
     assert loc["word_ms"] and all(
         loc["start_ms"] <= start <= end <= loc["end_ms"] for start, end in loc["word_ms"]
     )
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="requires FFmpeg fixture generator")
+def test_audio_track_selection_and_recovery(project, tmp_path):
+    path = tmp_path / "multi.mkv"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "anullsrc=r=16000:cl=mono:d=1",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:duration=1:sample_rate=16000",
+            "-map",
+            "0:a",
+            "-map",
+            "1:a",
+            "-c:a",
+            "pcm_s16le",
+            str(path),
+        ],
+        check=True,
+    )
+
+    def metadata():
+        return json.loads(project.one("SELECT metadata FROM sources")["metadata"])
+
+    assert ingest(project, [path])["errors"] == 0
+    assert metadata()["audio_track"] == 1 and metadata()["rms_dbfs"]["0"] < -80
+    assert len(metadata()["audio_tracks"]) == 2
+    assert ingest(project, [path], audio_track=2)["cached"] == 0
+    assert metadata()["audio_track"] == 2 and metadata()["rms_dbfs"]["0"] > -40
+    assert ingest(project, [path])["cached"] == 1
+    original = project.sources()
+    assert ingest(project, [path], audio_track=3)["errors"] == 1
+    assert project.sources() == original
+    assert project.history("events")[0]["action"] == "retry-failed"
+
+
+@pytest.mark.skipif(not shutil.which("tesseract"), reason="requires Tesseract English")
+def test_mixed_page_pdf(project, tmp_path):
+    img = tmp_path / "figure.png"
+    make_slide(img, "VECTOR ALGEBRA")
+    path = tmp_path / "chapter.pdf"
+    doc = Canvas(str(path))
+    doc.drawString(40, 600, "Chapter one")
+    doc.drawImage(str(img), 10, 100, width=540, height=216)
+    doc.showPage()
+    doc.drawImage(str(img), 10, 100, width=540, height=216)
+    doc.drawString(20, 250, "Native text layer")
+    doc.save()
+    assert ingest(project, [path])["errors"] == 0
+    rows = project.records()
+    assert [r["method"] for r in rows] == ["native", "ocr", "native"]
+    assert rows[0]["excerpt"] == "Chapter one"
+    record = project.detail(rows[1]["id"])
+    assert record["raw"] == "VECTOR ALGEBRA"
+    assert record["locator"] == {
+        "page": 1,
+        "pdf_image": 1,
+        "pdf_bounds": [10, 100, 550, 316],
+        "pixels": [1080, 432],
+    }
+    assert "image-overlaps-text" in project.sources()[0]["warnings"]
+
+
+def test_failed_retry_keeps_authorized_snapshot(project, tmp_path):
+    path = encrypted(tmp_path, "only-in-worker")
+    assert ingest(project, [path], password="only-in-worker")["errors"] == 0
+    project.rights(1, "granted")
+    project.decide(1, "approved")
+    before = project.detail(1)
+    assert ingest(project, [path], force=True)["errors"] == 1
+    assert project.detail(1) == before
+    assert project.history("events")[0]["action"] == "retry-failed"

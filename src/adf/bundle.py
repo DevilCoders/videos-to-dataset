@@ -207,6 +207,39 @@ def validate(folder: Path) -> dict:
         raise Problem("invalid-dataset") from None
 
 
+def validate_location(loc: dict) -> None:
+    for key in ("track", "repeat_count", "frame", "audio_track", "page", "pdf_image"):
+        if key in loc:
+            require(type(loc[key]) is int and loc[key] > 0)
+    if "start_ms" in loc:
+        require(type(loc["start_ms"]) is int)
+    if "end_ms" in loc:
+        require(type(loc["end_ms"]) is int and loc["end_ms"] >= loc["start_ms"])
+    if "pixels" in loc:
+        require(
+            isinstance(loc["pixels"], list)
+            and len(loc["pixels"]) == 2
+            and all(type(n) is int and n > 0 for n in loc["pixels"])
+        )
+    if {"track", "crop", "frame_pixels"}.intersection(loc):
+        require(
+            {"track", "crop", "frame_pixels", "frame", "pixels", "start_ms", "repeat_count"}
+            <= loc.keys()
+        )
+        require(isinstance(loc["crop"], list) and isinstance(loc["frame_pixels"], list))
+        x, y, right, bottom = loc["crop"]
+        w, h = loc["frame_pixels"]
+        require(all(type(n) is int for n in loc["crop"] + loc["frame_pixels"]))
+        require(0 <= x < right <= w and 0 <= y < bottom <= h)
+        require(loc["pixels"][0] <= right - x and loc["pixels"][1] <= bottom - y)
+    if "pdf_bounds" in loc:
+        require(
+            {"pdf_image", "page", "pixels"} <= loc.keys() and isinstance(loc["pdf_bounds"], list)
+        )
+        x, y, right, top = loc["pdf_bounds"]
+        require(all(type(n) in (float, int) for n in loc["pdf_bounds"]) and x < right and y < top)
+
+
 def _validate(folder):
     manifest = folder / "manifest.adf.json"
     require(all(p.is_file() and not p.is_symlink() for p in folder.iterdir()))
@@ -308,6 +341,7 @@ def _validate(folder):
                 }
             )
         )
+        validate_location(obj["locator"])
         require(isinstance(obj["labels"], list) and all(isinstance(s, str) for s in obj["labels"]))
         require(
             isinstance(obj["kind"], str) and obj["method"] in {"native", "structured", "ocr", "asr"}

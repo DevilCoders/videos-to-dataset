@@ -25,3 +25,5 @@ Pytest uses disposable projects and generated fixtures. Offscreen tests require 
 | tests/test_desktop.py | Native window, background ingestion, synchronized preview, rejection, search, all navigation pages and two theme renders |
 
 Before release, run held-out authorized materials across multiple machines. Annotate exact code, timestamps, regions, diagrams and transcripts. Measure CER, WER, false rejection, privacy misses, rights failures, near-duplicate leakage, crash recovery and peak resources. Synthetic contract tests alone do not satisfy requirements 31, 50 and 72.
+
+For the temporal phase run `python -m benchmarks.lesson` and `pytest -ra tests/test_regions.py tests/test_media.py`. Required checks include four distinct sample times, three stable tracks, at most two character edits across 84 reference characters, zero lost technical regions, all four promotional observations rejected, half-open caption boundaries and identical at-cursor results in the two clients. Additional tests exercise multi-track selection, PDF crop extraction, failed retry recovery and malformed spatial locators.

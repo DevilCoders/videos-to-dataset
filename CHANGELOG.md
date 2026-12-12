@@ -1,6 +1,12 @@
 # Changelog
 
-## 0.1.0 • Unreleased
+## 0.2.0 • Unreleased
+
+- Added motion-sensitive sampling, tracked OCR crops, persistent margin flags, source position maps, time and region filters and a clickable evidence timeline.
+- Added selectable audio tracks, mixed-page PDF image OCR, crop validation and recovery of unchanged source snapshots after failed retries.
+- Added annotated synthetic lesson benchmark and desktop, CLI, export, PDF and audio regression cases.
+
+## 0.1.0 • Initial development snapshot
 
 - Added shared local ingestion, evidence store, adapter registry, text and structured readers, bounded ZIP recursion, PDF credential handling and incremental jobs.
 - Added sampled frames, word-box OCR, audio levels, optional experimental US English speech and sidecar timeline review.

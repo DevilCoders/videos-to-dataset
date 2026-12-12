@@ -19,6 +19,61 @@ from .store import Project
 from .widgets import GREEN, button, label, layout, panel
 
 
+def describe_location(row: dict) -> str:
+    loc = row["locator"]
+    parts = [row["method"].upper()]
+    if row["confidence"] is not None:
+        parts.append(f"{row['confidence']:.0%} confidence")
+    if "start_ms" in loc:
+        parts.append(f"{loc['start_ms'] / 1000:.3f} s")
+    if "track" in loc:
+        parts.append(f"Region {loc['track']}")
+    if "audio_track" in loc:
+        parts.append(f"Audio {loc['audio_track']}")
+    if "page" in loc:
+        parts.append(f"Page {loc['page']}")
+    if "pdf_image" in loc:
+        parts.append(f"Image {loc['pdf_image']}")
+    if len(parts) == 1:
+        parts.append(json.dumps(loc, ensure_ascii=False)[:60])
+    return "   ·   ".join(parts)
+
+
+class CropMap(QWidget):
+    """Original pixel placement of the selected observation without decoding the source."""
+
+    def __init__(self):
+        super().__init__()
+        self.loc: dict = {}
+        self.setFixedHeight(58)
+
+    def bind(self, loc):
+        self.loc = loc
+        self.setVisible("crop" in loc and "frame_pixels" in loc)
+        self.update()
+
+    def paintEvent(self, event):
+        if not self.loc:
+            return
+        w, h = self.loc["frame_pixels"]
+        x, y, right, bottom = self.loc["crop"]
+        scale = min(self.width() * 0.5 / w, 54 / h)
+        painter = QPainter(self)
+        painter.fillRect(1, 1, round(w * scale), round(h * scale), QColor("#1a423a"))
+        painter.fillRect(
+            1 + round(x * scale),
+            1 + round(y * scale),
+            max(2, round((right - x) * scale)),
+            max(2, round((bottom - y) * scale)),
+            QColor(GREEN),
+        )
+        start = round(w * scale) + 10
+        painter.setPen(self.palette().windowText().color())
+        painter.drawText(start, 19, f"Frame {self.loc['frame']}")
+        painter.drawText(start, 41, f"{right - x} × {bottom - y} px")
+        painter.end()
+
+
 class Inspector(QWidget):
     changed = Signal()
 
@@ -86,6 +141,8 @@ class Inspector(QWidget):
             field.setWordWrap(True)
             field.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
             info.addWidget(field)
+        self.crop_map = CropMap()
+        info.addWidget(self.crop_map)
         info.addStretch()
         panes.addWidget(box, 3)
         self.load(None)
@@ -111,9 +168,8 @@ class Inspector(QWidget):
         self.state.setText(
             f"{r['state'].upper()}    /    {r['quality']} quality" if r else "No selection"
         )
-        self.where.setText(
-            f"{r['method']}   ·   " + json.dumps(r["locator"], ensure_ascii=False)[:72] if r else ""
-        )
+        self.where.setText(describe_location(r) if r else "")
+        self.crop_map.bind(r["locator"] if r else {})
         self.labels.setText("   ·   ".join(r["labels"])[:70] if r else "")
         self.issues.setText(
             ("   /   ".join(["Rights " + r["rights"], *r["reasons"]]))[:80] if r else ""

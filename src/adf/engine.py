@@ -39,6 +39,8 @@ def pipeline() -> str:
     return canonical(
         {
             "version": PIPELINE,
+            "video": "regions/1",
+            "pdf": "mixed/1",
             "ocr": engine,
             "asr": speech.installed(),
             **{lib: version(lib) for lib in ("av", "pillow", "pypdfium2")},
@@ -111,9 +113,15 @@ def fingerprint(path: Path, cancel: Check) -> tuple[str, int]:
         return sha.hexdigest(), info.st_size
 
 
-def isolated(path: Path, password: str | None, cancel: Check) -> dict:
+def isolated(
+    path: Path, password: str | None, cancel: Check, audio_track: int | None = None
+) -> dict:
     request = canonical(
-        {"path": str(path), "password": password if path.suffix.lower() == ".pdf" else None}
+        {
+            "path": str(path),
+            "audio_track": audio_track,
+            "password": password if path.suffix.lower() == ".pdf" else None,
+        }
     )
     with subprocess.Popen(
         [sys.executable, "-I", "-m", "adf.worker"],
@@ -212,23 +220,29 @@ def ingest(
     *,
     password: str | None = None,
     force=False,
+    audio_track: int | None = None,
     cancel: Check = lambda: False,
     progress: Progress = lambda *_: None,
 ) -> dict:
     try:
         with FileLock(project.root / "ingest.lock", timeout=0):
-            return _batch(project, paths, password, force, cancel, progress)
+            return _batch(project, paths, password, force, cancel, progress, audio_track)
     except Timeout:
         raise Problem("ingestion-already-running") from None
 
 
-def _batch(project, paths, password, force, cancel, progress):
+def _batch(project, paths, password, force, cancel, progress, audio_track):
     db = project.db
     files = discover(paths, project.root)
     if not files:
         raise Problem("no-inputs")
     config = pipeline()
-    no_speech = canonical({**json.loads(config), "asr": None})
+    other = json.loads(config)
+    other.pop("video")
+    other["asr"] = None
+    pdf_config = canonical(other)
+    other.pop("pdf")
+    no_speech = canonical(other)
     db.execute("UPDATE jobs SET state='interrupted' WHERE state='running'")
     job = db.execute("INSERT INTO jobs(state,total) VALUES('running',?)", (len(files),)).lastrowid
     state = "interrupted"
@@ -237,12 +251,30 @@ def _batch(project, paths, password, force, cancel, progress):
             if cancel():
                 raise Problem("cancelled")
             progress(i, len(files), path.name)
-            active = config if path.suffix.lower()[1:] in set(CONTAINERS) | {"zip"} else no_speech
+            ext = path.suffix.lower()[1:]
+            if ext in CONTAINERS or ext == "zip":
+                active = config
+            elif ext == "pdf":
+                active = pdf_config
+            else:
+                active = no_speech
+            choice = audio_track if ext in CONTAINERS else None
             sha = ""
             size = 0
             cached = False
             try:
                 sha, size = fingerprint(path, cancel)
+                if ext in CONTAINERS:
+                    if choice is None:
+                        # Keep explicit track choices when resuming an unchanged file.
+                        prior = db.execute(
+                            "SELECT pipeline FROM sources WHERE path=? AND sha256=? AND status IN ('ready','no-text')",
+                            (str(path), sha),
+                        ).fetchone()
+                        if prior:
+                            choice = json.loads(prior["pipeline"]).get("audio_track")
+                    if choice is not None:
+                        active = canonical({**json.loads(config), "audio_track": choice})
                 cached = not force and bool(
                     db.execute(
                         """SELECT 1 FROM sources WHERE path=? AND sha256=?
@@ -250,7 +282,7 @@ def _batch(project, paths, password, force, cancel, progress):
                         (str(path), sha, active),
                     ).fetchone()
                 )
-                result = {} if cached else isolated(path, password, cancel)
+                result = {} if cached else isolated(path, password, cancel, choice)
                 if not cached and fingerprint(path, cancel) != (sha, size):
                     raise Problem("source-changed")
             except Problem as exc:
@@ -263,7 +295,20 @@ def _batch(project, paths, password, force, cancel, progress):
                 result = {"error": "invalid-worker-result"}
             with project.write():
                 if not cached:
-                    save(project, path, sha, size, result, active)
+                    previous = db.execute(
+                        """SELECT id FROM sources WHERE path=? AND sha256=?
+                          AND status IN ('ready','no-text')""",
+                        (str(path), sha),
+                    ).fetchone()
+                    if previous and result.get("error") and result["error"] != "source-changed":
+                        project.event(
+                            "source",
+                            previous["id"],
+                            "retry-failed",
+                            {"reason": result["error"], "track": choice},
+                        )
+                    else:
+                        save(project, path, sha, size, result, active)
                 db.execute(
                     "UPDATE jobs SET done=done+1,cached=cached+?,errors=errors+? WHERE id=?",
                     (int(cached), int("error" in result), job),

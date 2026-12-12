@@ -325,7 +325,7 @@ class Grid(QTableWidget):
         self.setRowCount(len(rows))
         for i, row in enumerate(rows):
             for j, key in enumerate(keys):
-                value = str(row.get(key, ""))
+                value = str(row.get(key, "")) if row.get(key) is not None else "–"
                 if key == "path":
                     value = Path(value).name
                 if key == "bytes":
@@ -358,6 +358,8 @@ class Grid(QTableWidget):
                     {
                         "id": 54,
                         "source": 72,
+                        "start_ms": 100,
+                        "end_ms": 100,
                         "status": 140,
                         "started": 168,
                         "labels": 140,

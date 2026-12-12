@@ -152,7 +152,12 @@ def scan(paths):
 @click.option(
     "--force", is_flag=True, help="Re-extract unchanged files and reset their reviews and rights."
 )
-def ingest(paths, password, password_stdin, force):
+@click.option(
+    "--audio-track",
+    type=click.IntRange(1, 65535),
+    help="One-based audio stream. Changing tracks resets review and rights.",
+)
+def ingest(paths, password, password_stdin, force, audio_track):
     """Extract files or folders. Repeat to resume and retry failed files."""
     if password and password_stdin:
         raise Problem("choose-one-password-input")
@@ -185,6 +190,7 @@ def ingest(paths, password, password_stdin, force):
             paths,
             password=secret,
             force=force,
+            audio_track=audio_track,
             progress=lambda i, n, name: bar.update(
                 task, completed=i, total=n, description=safe(name)[:45] or "Finished"
             ),
@@ -282,6 +288,12 @@ def cleanup(record, mode):
 @cli.command()
 @paged
 @click.argument("source", type=ID)
+@click.option(
+    "--at-ms",
+    type=click.IntRange(0, 2**63 - 1),
+    help="Last sampled state plus active cues and speech.",
+)
+@click.option("--track", type=ID, help="Limit to one video region track.")
 def timeline(source, **filters):
     """Order video observations and matching sidecar cues by timestamp."""
     with project() as p:
